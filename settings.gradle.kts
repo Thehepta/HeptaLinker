@@ -24,3 +24,5 @@ dependencyResolutionManagement {
 rootProject.name = "HeptaLinker"
 include(":app")
 include(":heptalinker")
+include(":stub")
+include(":GuardLinker")

@@ -2,14 +2,16 @@ package com.example.heptalinker
 
 import androidx.appcompat.app.AppCompatActivity
 import android.os.Bundle
-import android.widget.TextView
 import com.example.heptalinker.databinding.ActivityMainBinding
+import com.hepta.guardlinker.linker
+
 class MainActivity : AppCompatActivity() {
 
     companion object {
         // Used to load the 'linker' library on application startup.
         init {
-            System.loadLibrary("linker")
+            System.loadLibrary("test")
+            linker.loadLibrary("test");
         }
     }
     private lateinit var binding: ActivityMainBinding

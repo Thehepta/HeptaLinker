@@ -23,7 +23,6 @@ android {
                 abiFilters("armeabi-v7a", "arm64-v8a")
             }
         }
-
     }
     buildFeatures {
         viewBinding = true
@@ -64,7 +63,7 @@ dependencies {
     implementation(libs.androidx.appcompat)
     implementation(libs.material)
     implementation(libs.androidx.constraintlayout)
-    implementation(libs.heptalinker)
+    implementation(project(":GuardLinker"))
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
