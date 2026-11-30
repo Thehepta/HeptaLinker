@@ -10,7 +10,7 @@ public class linker {
 
 
     static {
-        System.loadLibrary("linker");
+        System.loadLibrary("guardlinker");
     }
     private static native void nativeLoad(String filename, ClassLoader loader);
 

@@ -5,7 +5,4 @@
 #pragma once
 
 
-int get_android_system_version();
-const char *get_android_linker_path();
-void *linkerResolveElfInternalSymbol(const char *library_name, const char *symbol_name) ;
-void *linkerResolveElfInternalSymbol2(const char *library_name, const char *symbol_name);
+uintptr_t elfFile_Symbol_resolver_addr(const char *library_name, const char *symbol_name) ;

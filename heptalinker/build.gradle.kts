@@ -48,6 +48,7 @@ android {
 }
 
 
+
 afterEvaluate {
     if (gradle.startParameter.taskNames.any { it.contains("publish", ignoreCase = true) }) {
         publishing {

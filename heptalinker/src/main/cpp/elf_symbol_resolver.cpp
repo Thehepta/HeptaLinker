@@ -16,11 +16,10 @@
 #include <link.h>
 #include <sys/mman.h>
 #include <string>
-#include <string.h>
 #include <vector>
 #include <algorithm>
 #include "linker_soinfo.h"
-
+#include <memory>
 #define LINE_MAX 2048
 
 #ifdef __LP64__
@@ -162,7 +161,7 @@ RuntimeModule GetProcessMaps(const char *name) {
 }
 
 
-int linkerElfCtxInit(elf_ctx_t *ctx, void *header_) {
+int ElfCtxInit(elf_ctx_t *ctx, void *header_) {
     ElfW(Ehdr) *ehdr = (ElfW(Ehdr) *)header_;
     ctx->header = ehdr;
 
@@ -249,101 +248,156 @@ void *linkerElfCtxIterateSymbolTable(elf_ctx_t *ctx, const char *symbol_name) {
     return NULL;
 }
 
+uintptr_t get_linker_base(){
+    char path[64];
+    snprintf(path, sizeof(path), "/proc/self/auxv");
 
-
-void *linkerResolveElfInternalSymbol(const char *library_name, const char *symbol_name) {
-    void *result = NULL;
-
-    elf_ctx_t ctx;
-    memset(&ctx, 0, sizeof(elf_ctx_t));
-    RuntimeModule module = GetProcessMaps(library_name);
-    if(module.load_address){
-        size_t file_size = 0;
-        {
-            struct stat s;
-            int rt = stat(module.path, &s);
-            if (rt != 0) {
-                // printf("mmap %s failed\n", file_);
-                return NULL;
-            }
-            file_size = s.st_size;
-        }
-        int fd = open(module.path, O_RDONLY, 0);
-        if (fd < 0) {
-            // printf("%s open failed\n", file_);
-            return NULL;
-        }
-
-        // auto align
-        auto mmap_buffer = (uint8_t *)mmap(0, file_size, PROT_READ | PROT_WRITE, MAP_FILE | MAP_PRIVATE, fd, 0);
-        if (mmap_buffer == MAP_FAILED) {
-            // printf("mmap %s failed\n", file_);
-            return NULL;
-        }
-
-        linkerElfCtxInit(&ctx, mmap_buffer);
-        result = linkerElfCtxIterateSymbolTable(&ctx, symbol_name);
-
-        if (result)      //result 符号相较于Ehdr的偏移
-            // ((addr_t)result + (addr_t)module.load_address    偏移+ 基址
-            // ((addr_t)mmap_buffer - (addr_t)ctx.load_bias))   可能存在的偏移
-            result = (void *)((addr_t)result + (addr_t)module.load_address - ((addr_t)mmap_buffer - (addr_t)ctx.load_bias));
-        munmap(mmap_buffer,file_size);
-        close(fd);
-
-    }
-    return result;
-}
-
-
-// 当加载的so不存在随机偏移的时候,so的base=load_bias,这个时候,我们可以直接从map文件中获取load_bias,然后加上函数偏移就是函数的地址
-// 这个函数是建立在base=load_bias,这个时候我们可以轻而易举解析内存中的so文件为soinfo格式,然后通过soinfo 寻找函数的方式找到对应的函数.
-// 这种方式相比于文件查找函数更快,并且不需要打开文件
-void *linkerResolveElfInternalSymbol2(const char *library_name, const char *symbol_name) {
-    void *result = NULL;
-
-    RuntimeModule module = GetProcessMaps(library_name);
-    if(module.load_address){
-        soinfo si;
-        si.transform((ElfW(Ehdr) *)module.load_address);
-        SymbolName symbol_JNI_OnLoad(symbol_name);
-        const ElfW(Sym)* sym = si.find_symbol_by_name(symbol_JNI_OnLoad, nullptr);
-        if(sym== nullptr){
-            return nullptr;
-        }
-        ElfW(Addr) fun_addr = sym->st_value + si.load_bias;
-        return reinterpret_cast<void *>(fun_addr);
+    FILE *fp = fopen(path, "rb");
+    if (!fp) {
+        perror("fopen");
+        return 0;
     }
 
-    return result;
+    Elf64_auxv_t entry;  // 64位系统使用 Elf64_auxv_t
+    unsigned long base_addr = 0;
+    uintptr_t linker_addr = 0;
+    unsigned long phdr = 0;
+    int index = 0;
+
+
+    while (fread(&entry, sizeof(entry), 1, fp) == 1) {
+        unsigned long type = entry.a_type;
+        unsigned long val = entry.a_un.a_val;
+        //        printf("[%2d] %-20s = 0x%016lx", index, type_name, val);
+
+        // 对特殊类型额外打印一些解释
+        if (type == AT_BASE) {
+            linker_addr = val;
+
+        }
+        // 如果已经读到 AT_NULL，后面就没有了
+        if (type == AT_NULL) {
+            break;
+        }
+        index++;
+    }
+
+    fclose(fp);
+    return linker_addr;
 }
 
 
+struct FindCtx {
+    uintptr_t   target;    /* 输入：要查的地址 */
+    const char* dlpi_name;
+    bool  found;
+};
 
-int get_android_system_version() {
-    char os_version_str[100];
-    __system_property_get("ro.build.version.sdk", os_version_str);
-    int os_version_int = atoi(os_version_str);
-    return os_version_int;
-}
+
+class ELFInfo {
+public:
+    ELFInfo()  { printf("ctor\n"); }
+    ~ELFInfo() { printf("dtor\n"); }   // 离开作用域自动执行
+    void run(){};
+};
 
 static int callback(struct dl_phdr_info *info, size_t size, void *data){
     static bool first = false;
-    Dl_info * dl_info = (Dl_info * )data;
-    if(strstr(info->dlpi_name,"linker")){
-        dl_info->dli_fname = info->dlpi_name;
-        dl_info->dli_fbase = reinterpret_cast<void *>(info->dlpi_addr);
+    FindCtx * findCtx = (FindCtx * )data;
+
+    if(findCtx->target == info->dlpi_addr){
+        findCtx->dlpi_name = info->dlpi_name;
+        findCtx->found = true;
         return 1;
     }
     return 0;//返回0 --> 继续遍历
 }
 
-
-const char *get_android_linker_path() {
-    Dl_info info;
-    dl_iterate_phdr(callback, &info);//遍历so
-    return info.dli_fname;
+bool get_android_linker_info(FindCtx &findCtx) {
+    findCtx.found = false;
+    findCtx.target = get_linker_base();
+    dl_iterate_phdr(callback, &findCtx);//遍历so
+//    auto s = std::make_unique<ELFInfo>();   // C++14
+//    s->run();
+    return findCtx.found;
 }
+
+static int callback2(struct dl_phdr_info *info, size_t size, void *data){
+    static bool first = false;
+    FindCtx * findCtx = (FindCtx * )data;
+    if(strstr(info->dlpi_name,findCtx->dlpi_name)){
+        findCtx->dlpi_name = info->dlpi_name;
+        findCtx->target = info->dlpi_addr;
+        findCtx->found = true;
+        return 1;
+    }
+    return 0;//返回0 --> 继续遍历
+}
+
+bool get_android_lib_info(FindCtx &findCtx) {
+    findCtx.found = false;
+    findCtx.target = get_linker_base();
+    dl_iterate_phdr(callback2, &findCtx);//遍历so
+//    auto s = std::make_unique<ELFInfo>();   // C++14
+//    s->run();
+    return findCtx.found;
+}
+
+
+
+uintptr_t elfFile_Symbol_resolver_off(const char *lib_path, const char *fun_name){
+
+    uintptr_t result = -1;
+
+    elf_ctx_t ctx;
+    memset(&ctx, 0, sizeof(elf_ctx_t));
+    size_t file_size = 0;
+    {
+        struct stat s;
+        int rt = stat(lib_path, &s);
+        if (rt != 0) {
+//            printf("mmap %s failed\n", lib_path);
+            return -1;
+        }
+        file_size = s.st_size;
+    }
+    int fd = open(lib_path, O_RDONLY, 0);
+    if (fd < 0) {
+//        printf("%s open failed\n", lib_path);
+        return -1;
+    }
+
+    // auto align
+    uint8_t* mmap_buffer = (uint8_t *)mmap(0, file_size, PROT_READ | PROT_WRITE, MAP_FILE | MAP_PRIVATE, fd, 0);
+    if (mmap_buffer == MAP_FAILED) {
+//        printf("mmap %s failed\n", lib_path);
+        return -1;
+    }
+
+    ElfCtxInit(&ctx, mmap_buffer);
+    result = (uintptr_t)(linkerElfCtxIterateSymbolTable(&ctx, fun_name));
+    close(fd);
+    munmap(mmap_buffer,file_size);
+    return result;
+}
+
+uintptr_t elfFile_Symbol_resolver_addr(const char *library_name, const char *symbol_name) {
+    uintptr_t result = 0;
+    FindCtx  findCtx{};
+    elf_ctx_t ctx;
+    memset(&ctx, 0, sizeof(elf_ctx_t));
+    findCtx.dlpi_name = library_name;
+    if(get_android_lib_info(findCtx)){
+        uintptr_t off = elfFile_Symbol_resolver_off(findCtx.dlpi_name,symbol_name);
+        return (uintptr_t)findCtx.target + off;
+    }
+    return result;
+}
+
+
+
+
+
 
 
 
