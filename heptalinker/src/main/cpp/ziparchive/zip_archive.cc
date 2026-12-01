@@ -552,7 +552,7 @@ static ZipError ParseZipArchive(ZipArchive* archive) {
       ALOGW("Zip: ran off the end (item #%" PRIu64 ", %zu bytes of central directory)", i,
             cd_length);
 #if defined(__ANDROID__)
-      android_errorWriteLog(0x534e4554, "36392138");
+//      android_errorWriteLog(0x534e4554, "36392138");
 #endif
       return kInvalidFile;
     }
@@ -648,7 +648,7 @@ static ZipError ParseZipArchive(ZipArchive* archive) {
   if (*lfh_start_bytes != LocalFileHeader::kSignature) {
     ALOGW("Zip: Entry at offset zero has invalid LFH signature %" PRIx32, *lfh_start_bytes);
 #if defined(__ANDROID__)
-    android_errorWriteLog(0x534e4554, "64211847");
+//    android_errorWriteLog(0x534e4554, "64211847");
 #endif
     return kInvalidFile;
   }

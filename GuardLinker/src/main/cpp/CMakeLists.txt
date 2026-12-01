@@ -26,5 +26,8 @@ add_library(${CMAKE_PROJECT_NAME} SHARED
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE
         # List libraries link to the target library
         heptalinker::heptalinker
+        heptalinker::ziparchive
+        heptalinker::base
+        z
         android
         log)

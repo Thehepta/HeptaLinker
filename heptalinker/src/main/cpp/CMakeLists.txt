@@ -47,11 +47,12 @@ add_library( # Sets the name of the library.
         linker_symbol.cpp
         linker_relocate.cpp
         linker_gnu_hash_neon.cpp
+        linker_translate_path.cpp
         entry.cpp
 )
 
-target_link_libraries( # Specifies the target library.
+# PUBLIC so ziparchive (and transitively base/z/log) propagate to prefab consumers.
+target_link_libraries(
         ${CMAKE_PROJECT_NAME}
-        # Links the target library to the log library
-        # included in the NDK.
+        PUBLIC
         ziparchive)

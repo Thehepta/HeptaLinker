@@ -1079,7 +1079,17 @@ ElfW(Addr) soinfo::resolve_symbol_address(const ElfW(Sym)* s) const  {
     return static_cast<ElfW(Addr)>(s->st_value + load_bias);
 }
 
+ino_t soinfo::get_st_ino() const {
+    return st_ino_;
+}
 
+dev_t soinfo::get_st_dev() const {
+    return st_dev_;
+}
+
+off64_t soinfo::get_file_offset() const {
+    return file_offset_;
+}
 
 
 uint32_t calculate_elf_hash(const char* name) {

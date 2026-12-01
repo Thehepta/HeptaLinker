@@ -173,9 +173,9 @@ public:
     void add_child(soinfo* child);
 //    void remove_all_links();
 
-//    ino_t get_st_ino() const;
-//    dev_t get_st_dev() const;
-//    off64_t get_file_offset() const;
+    ino_t get_st_ino() const;
+    dev_t get_st_dev() const;
+    off64_t get_file_offset() const;
 //
 //    uint32_t get_rtld_flags() const;
     uint32_t get_dt_flags_1() const;

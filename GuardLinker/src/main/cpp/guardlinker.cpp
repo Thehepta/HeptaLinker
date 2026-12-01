@@ -16,6 +16,7 @@ Java_com_hepta_guardlinker_linker_nativeLoad(JNIEnv *env, jclass clazz, jstring 
         char msg[512];
         snprintf(msg, sizeof msg, "UnsatisfiedLinkError : %s: not resolvable",libname ? libname : "libunknown.so");
         env->ThrowNew(cls, msg);
+        return;
 
     }
     auto *JNI_OnLoadFn = reinterpret_cast<int (*)(JavaVM *, void *)>(custom_dlsym(handle, "JNI_OnLoad"));

@@ -27,11 +27,13 @@ add_library( # Sets the name of the library.
         incfs_support/signal_handling.cpp
         )
 
-target_link_libraries( # Specifies the target library.
+# PUBLIC is required so AGP records these as export_libraries in the prefab
+# publication; consumers then get them transitively via INTERFACE_LINK_LIBRARIES.
+target_link_libraries(
         ziparchive
-        # Links the target library to the log library
-        # included in the NDK.
+        PUBLIC
         base
+        z
         log)
 
 

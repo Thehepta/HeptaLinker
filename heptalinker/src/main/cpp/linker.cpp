@@ -16,6 +16,7 @@
 #include <sys/utsname.h>
 #include "ziparchive/zip_archive.h"
 #include "linker_utils.h"
+#include "linker_translate_path.h"
 
 
 std::vector<soinfo*> g_hepta_soinfo_list;
@@ -198,11 +199,6 @@ soinfo* find_containing_library(const void* p) {
     return nullptr;
 }
 
-
-
-
-
-
 soinfo* find_library(const char *soname) {
 
     soinfo *hlsi = find_hepta_loadlibrary(soname);
@@ -218,7 +214,6 @@ soinfo* find_library(const char *soname) {
 
     }
     return hlsi;
-
 }
 
 const char* fix_dt_needed(const char* dt_needed, const char* sopath __unused) {
@@ -406,20 +401,39 @@ void *custom_dlopen(int fd){
     return ret_si;
 }
 
-void *custom_dlopen(const char *file_path){
+void *do_dlopen(const char *name) {
 
-    int fd = open(file_path, O_RDWR);
-    struct stat st;
-    if(fstat(fd,&st) == -1){
-        perror("custom_dlopen: open failed ");
-        return nullptr;
+    std::string name_to_apex;
+    if (translateSystemPathToApexPath(name, &name_to_apex)) {
+
+    }
+
+    std::string realpath;
+    off64_t file_offset = 0;
+    int fd = -1;
+    if (strstr(name, kZipFileSeparator) != nullptr) {
+        fd = open_library_in_zipfile(name, &file_offset, &realpath);
+    }
+    if (fd == -1) {
+        fd = open(name, O_RDWR);
+        if (!realpath_fd(fd, &realpath)) {
+            if (!is_first_stage_init()) {
+                PRINT("warning: unable to get realpath for the library \"%s\". Will use given path.", name);
+            }
+            realpath = name;
+        }
     }
     return custom_dlopen(fd);
+}
 
+void *custom_dlopen(const char *name){
+
+    return do_dlopen(name);
 }
 
 
-void *custom_dlsym(void *si,char* syn_name) {
+
+void *custom_dlsym(void *si,const char* syn_name) {
     SymbolName symbol_name(syn_name);
     const ElfW(Sym)* sym = ((soinfo*)si)->find_symbol_by_name(symbol_name, nullptr);;
     if(sym== nullptr){

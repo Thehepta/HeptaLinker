@@ -37,6 +37,10 @@ android {
         register("heptalinker") {
             headers = "src/main/cpp/include"
         }
+        register("ziparchive") {
+        }
+        register("base") {
+        }
     }
 
     packaging {
