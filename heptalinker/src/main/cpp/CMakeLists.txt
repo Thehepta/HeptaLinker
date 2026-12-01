@@ -47,7 +47,6 @@ add_library( # Sets the name of the library.
         linker_symbol.cpp
         linker_relocate.cpp
         linker_gnu_hash_neon.cpp
-        jni_proxy.cpp
         entry.cpp
 )
 

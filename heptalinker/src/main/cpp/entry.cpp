@@ -5,10 +5,9 @@
 #include <asm-generic/unistd.h>
 #include <sys/utsname.h>
 #include <fcntl.h>
-#include "include/entry.h"
 #include "linker.h"
 #include "linker_debug.h"
-#include "jni_proxy.h"
+//#include "jni_proxy.h"
 #include <android/log.h>
 #define LOG_TAG "entry"
 #define ENTRYLOGE(...) __android_log_print(ANDROID_LOG_ERROR,LOG_TAG,__VA_ARGS__)
@@ -329,7 +328,7 @@ jobject hideLoadApkModule(JNIEnv *env, mz_zip_archive& zip_archive){
 
         for (auto&& task : load_tasks) {
             task->soload();
-            call_JNI_OnLoad(task->get_soinfo(),env, g_currentDexLoad);
+//            call_JNI_OnLoad(task->get_soinfo(),env, g_currentDexLoad);
             task->hack();
             delete task;
         }
@@ -414,66 +413,6 @@ void Class_DexFile_Merge(JNIEnv *env,  char *apkSource, jobject classloader){
     }
     Load_dexfile_Merge_classLoader(env,zip_archive,classloader);
 
-}
-
-void *custom_dlopen(int fd){
-    ElfReader readers_map;
-    struct stat st;
-    if(fstat(fd,&st) == -1){
-        perror("custom_dlopen: open failed ");
-        close(fd);
-        return nullptr;
-    }
-
-    LoadTask* task =  new LoadTask("file_data", nullptr, nullptr, readers_map);
-    task->set_fd(fd, false);
-    task->set_file_offset(0);
-    task->set_file_size(st.st_size);
-    soinfo* si = new soinfo(nullptr, ""/*real path*/, nullptr, 0, RTLD_GLOBAL);
-    task->set_soinfo(si);
-
-    if (!task->read()) {
-        task->set_soinfo(nullptr);
-        return nullptr;
-    }
-    const ElfReader& elf_reader = task->get_elf_reader();
-    for (const ElfW(Dyn)* d = elf_reader.dynamic(); d->d_tag != DT_NULL; ++d) {
-        if (d->d_tag == DT_RUNPATH) {
-            si->set_dt_runpath(elf_reader.get_string(d->d_un.d_val));
-        }
-        if (d->d_tag == DT_SONAME) {
-            si->set_soname(elf_reader.get_string(d->d_un.d_val));
-        }
-    }
-
-
-    task->soload();
-    task->hack();
-    soinfo *ret_si = task->get_soinfo();
-    delete task;
-    return ret_si;
-}
-
-void *custom_dlopen(const char *file_path){
-
-    int fd = open(file_path, O_RDWR);
-    struct stat st;
-    if(fstat(fd,&st) == -1){
-        perror("custom_dlopen: open failed ");
-        return nullptr;
-    }
-    return custom_dlopen(fd);
-
-}
-
-void *custom_dlsym(void *si,char* syn_name) {
-    SymbolName symbol_name(syn_name);
-    const ElfW(Sym)* sym = ((soinfo*)si)->find_symbol_by_name(symbol_name, nullptr);;
-    if(sym== nullptr){
-        return nullptr;
-    }
-    void *sym_func_addr = reinterpret_cast<void *>(sym->st_value + ((soinfo*)si)->load_bias);
-    return sym_func_addr;
 }
 
 

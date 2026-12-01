@@ -6,13 +6,13 @@
 
 #include <dlfcn.h>
 #include "miniz.h"
-#include <inttypes.h>
+#include <cinttypes>
 #include <link.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include "linker_phdr.h"
 #include "linker_soinfo.h"
-#include<unordered_map>
+#include <unordered_map>
 #include <jni.h>
 
 

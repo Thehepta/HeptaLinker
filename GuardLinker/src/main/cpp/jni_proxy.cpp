@@ -3,31 +3,14 @@
 //
 
 #include "jni_proxy.h"
-#include "linker_soinfo.h"
 #include <android/log.h>
 #define LOG_TAG "JNI_HOOK"
 #define HOOKLOGE(...) __android_log_print(ANDROID_LOG_ERROR,LOG_TAG,__VA_ARGS__)
 
 
 JavaVM* jni_hook_init(JavaVM* vm,jobject classLoader){
-    Linker_JavaVM *linkerJavaVm = new Linker_JavaVM(vm,classLoader);
+    auto *linkerJavaVm = new Linker_JavaVM(vm,classLoader);
     return (JavaVM*)linkerJavaVm;
-}
-
-void call_JNI_OnLoad(soinfo *si, JNIEnv *pEnv, jobject g_currentDexLoad) {
-
-
-    SymbolName symbol_JNI_OnLoad("JNI_OnLoad");
-    const ElfW(Sym)* sym = si->find_symbol_by_name(symbol_JNI_OnLoad, nullptr);
-    if(sym== nullptr){
-        return;
-    }
-    int(*JNI_OnLoadFn)(JavaVM*, void*) = ( int(*)(JavaVM*, void*))(sym->st_value + si->load_bias);
-
-    JavaVM *vm;
-    pEnv->GetJavaVM(reinterpret_cast<JavaVM **>(&vm));
-    void * linkerJniInvokeInterface = jni_hook_init(vm,g_currentDexLoad);
-    JNI_OnLoadFn(static_cast<JavaVM *>(linkerJniInvokeInterface), nullptr);
 }
 
 

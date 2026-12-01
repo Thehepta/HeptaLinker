@@ -14,7 +14,6 @@
 #include "linker_debug.h"
 #include <sys/syscall.h>
 #include <sys/utsname.h>
-#include "jni_proxy.h"
 #include "ziparchive/zip_archive.h"
 #include "linker_utils.h"
 
@@ -367,4 +366,65 @@ static int open_library_in_zipfile(const char* const input_path,
     }
 
     return fd;
+}
+
+void *custom_dlopen(int fd){
+    ElfReader readers_map;
+    struct stat st;
+    if(fstat(fd,&st) == -1){
+        perror("custom_dlopen: open failed ");
+        close(fd);
+        return nullptr;
+    }
+
+    LoadTask* task =  new LoadTask("file_data", nullptr, nullptr, readers_map);
+    task->set_fd(fd, false);
+    task->set_file_offset(0);
+    task->set_file_size(st.st_size);
+    soinfo* si = new soinfo(nullptr, ""/*real path*/, nullptr, 0, RTLD_GLOBAL);
+    task->set_soinfo(si);
+
+    if (!task->read()) {
+        task->set_soinfo(nullptr);
+        return nullptr;
+    }
+    const ElfReader& elf_reader = task->get_elf_reader();
+    for (const ElfW(Dyn)* d = elf_reader.dynamic(); d->d_tag != DT_NULL; ++d) {
+        if (d->d_tag == DT_RUNPATH) {
+            si->set_dt_runpath(elf_reader.get_string(d->d_un.d_val));
+        }
+        if (d->d_tag == DT_SONAME) {
+            si->set_soname(elf_reader.get_string(d->d_un.d_val));
+        }
+    }
+
+
+    task->soload();
+    task->hack();
+    soinfo *ret_si = task->get_soinfo();
+    delete task;
+    return ret_si;
+}
+
+void *custom_dlopen(const char *file_path){
+
+    int fd = open(file_path, O_RDWR);
+    struct stat st;
+    if(fstat(fd,&st) == -1){
+        perror("custom_dlopen: open failed ");
+        return nullptr;
+    }
+    return custom_dlopen(fd);
+
+}
+
+
+void *custom_dlsym(void *si,char* syn_name) {
+    SymbolName symbol_name(syn_name);
+    const ElfW(Sym)* sym = ((soinfo*)si)->find_symbol_by_name(symbol_name, nullptr);;
+    if(sym== nullptr){
+        return nullptr;
+    }
+    void *sym_func_addr = reinterpret_cast<void *>(sym->st_value + ((soinfo*)si)->load_bias);
+    return sym_func_addr;
 }
