@@ -65,12 +65,19 @@ soinfo* solist;
 
 __unused __attribute__((constructor(101)))
 void system_Linker_init(){
-    solist =  *(soinfo**)elfFile_Symbol_resolver_addr("linker","__dl__ZL6solist");;
-    solist_get_head = (soinfo* (*)()) elfFile_Symbol_resolver_addr( "linker", "__dl__Z15solist_get_headv");
-    solist_get_somain = (soinfo* (*)()) elfFile_Symbol_resolver_addr("linker", "__dl__Z17solist_get_somainv");
-    soinfo_get_soname = (char* (*)(soinfo*)) elfFile_Symbol_resolver_addr("linker", "__dl__ZNK6soinfo10get_sonameEv");
-    g_soinfo_handles_map =  reinterpret_cast<std::unordered_map<uintptr_t, soinfo *> *>(elfFile_Symbol_resolver_addr("linker", "__dl_g_soinfo_handles_map"));
 
+    uintptr_t result = 0;
+    FindCtx  findCtx{};
+    if(get_android_linker_info(findCtx)){
+        ELFInfo elfinfo;
+        if(elfinfo.init(findCtx.dlpi_name,findCtx.target_base_addr)){
+            solist = reinterpret_cast<soinfo *>(elfinfo.get_symbol_addr("__dl__ZL6solist"));
+            solist_get_head = reinterpret_cast<soinfo *(*)()>(elfinfo.get_symbol_addr("__dl__Z15solist_get_headv"));
+            solist_get_somain = reinterpret_cast<soinfo *(*)()>(elfinfo.get_symbol_addr("__dl__Z17solist_get_somainv"));
+            soinfo_get_soname = reinterpret_cast<char *(*)(soinfo *)>(elfinfo.get_symbol_addr("__dl__ZNK6soinfo10get_sonameEv"));
+            g_soinfo_handles_map =  reinterpret_cast<std::unordered_map<uintptr_t, soinfo *> *>(elfinfo.get_symbol_addr("__dl_g_soinfo_handles_map"));
+        }
+    }
 }
 
 
