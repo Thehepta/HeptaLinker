@@ -401,13 +401,37 @@ void *custom_dlopen(int fd){
     return ret_si;
 }
 
+
+// Checks if the file exists and not a directory.
+static bool file_exists(const char* path) {
+    struct stat s;
+
+    if (stat(path, &s) != 0) {
+        return false;
+    }
+
+    return S_ISREG(s.st_mode);
+}
+
+
 void *do_dlopen(const char *name) {
 
     std::string name_to_apex;
     if (translateSystemPathToApexPath(name, &name_to_apex)) {
-
+        const char* new_name = name_to_apex.c_str();
+        if (!file_exists(new_name)) {
+            DEBUG("dlopen %s does not exist, not translating",
+                   new_name);
+        } else {
+            DEBUG("dlopen translation accepted: using %s", new_name);
+            name = new_name;
+        }
     }
+    const char* translated_name = name;
 
+    soinfo *si = find_library(name);
+
+    const android_dlextinfo* extinfo;
     std::string realpath;
     off64_t file_offset = 0;
     int fd = -1;
@@ -435,7 +459,7 @@ void *custom_dlopen(const char *name){
 
 void *custom_dlsym(void *si,const char* syn_name) {
     SymbolName symbol_name(syn_name);
-    const ElfW(Sym)* sym = ((soinfo*)si)->find_symbol_by_name(symbol_name, nullptr);;
+    const ElfW(Sym)* sym = ((soinfo*)si)->find_symbol_by_name(symbol_name, nullptr);
     if(sym== nullptr){
         return nullptr;
     }

@@ -1,5 +1,6 @@
 #include <jni.h>
 #include <string>
+#include <android/dlext.h>
 
 #include "heptalinker.h"
 #include "jni_proxy.h"
@@ -9,6 +10,7 @@ JNIEXPORT void JNICALL
 Java_com_hepta_guardlinker_linker_nativeLoad(JNIEnv *env, jclass clazz, jstring filename,
                                              jobject loader) {
     const char *libname = env->GetStringUTFChars(filename, nullptr);
+    const android_dlextinfo* extinfo;
     void* handle = custom_dlopen(libname);
     if(handle == nullptr){
         jclass cls = env->FindClass("java/lang/UnsatisfiedLinkError");
