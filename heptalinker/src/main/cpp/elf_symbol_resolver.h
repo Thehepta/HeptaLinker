@@ -3,7 +3,7 @@
 //
 
 #pragma once
-
+#include "link.h"
 
 struct FindCtx {
     uintptr_t   target_base_addr;    /* 输入：要查的地址 */

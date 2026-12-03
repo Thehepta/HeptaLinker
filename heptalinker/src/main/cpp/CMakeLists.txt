@@ -48,6 +48,7 @@ add_library( # Sets the name of the library.
         linker_relocate.cpp
         linker_gnu_hash_neon.cpp
         linker_translate_path.cpp
+        linker_bridge.cpp
         entry.cpp
 )
 
