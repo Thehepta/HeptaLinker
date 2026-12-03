@@ -19,63 +19,19 @@
 #include "linker_translate_path.h"
 #include "linker_bridge.h"
 
-std::vector<soinfo*> g_hepta_soinfo_list;
-std::vector<soinfo*> g_system_soinfo_list;
+
 std::vector<std::string> NativeLibraryDir;
 
 void set_native_library(std::vector<std::string> strdir){
     NativeLibraryDir = std::move(strdir);
 }
 
-void add_system_soinfo(soinfo* si){
-    g_system_soinfo_list.push_back(si);
-}
 
-void add_hepta_soinfo(soinfo* si){
-    g_hepta_soinfo_list.push_back(si);
-}
 
-bool remove_hepta_soinfo(soinfo* si){
-    auto it = std::find(g_hepta_soinfo_list.begin(), g_hepta_soinfo_list.end(), si);
-    if (it != g_hepta_soinfo_list.end()) {
-        g_hepta_soinfo_list.erase(it); // 删除第一个匹配的元素
-        return true;
-    }
-    return false;
-}
 
-soinfo*  find_hepta_loadlibrary(const char * libname){
 
-    int length = strlen(libname);
-    for (soinfo* si : g_hepta_soinfo_list) {
-        if(strncmp(libname,si->get_soname(), length)==0){
-            return si;
-        }
-    }
-    for (soinfo* si : g_system_soinfo_list) {
-        if(strncmp(libname,si->get_soname(), length)==0){
-            return si;
-        }
-    }
-    return nullptr;
-}
 
-soinfo* find_library(const char *soname) {
 
-    soinfo *hlsi = find_hepta_loadlibrary(soname);
-    if(hlsi == nullptr){
-        hlsi = find_system_library_byname(soname);
-        if(hlsi != nullptr){
-            soinfo *custom_si  = new soinfo();
-            custom_si->set_soname(soname);
-            custom_si->transform(hlsi);
-            add_system_soinfo(custom_si);
-            return custom_si;
-        }
-
-    }
-    return hlsi;
-}
 
 const char* fix_dt_needed(const char* dt_needed, const char* sopath __unused) {
 #if !defined(__LP64__)
@@ -105,7 +61,7 @@ void LoadTask::soload( ) {
         if (d->d_tag == DT_NEEDED) {
             const char* name = fix_dt_needed(get_elf_reader().get_string(d->d_un.d_val), get_elf_reader().name());
             LOGE("NEED name: %s",name);
-            soinfo* find_si = find_library(name);
+            soinfo* find_si = static_cast<soinfo *>(find_library(name));
             SymbolLookupLib SyLib = find_si->get_lookup_lib(true);
             lookup_list.addSymbolLib(SyLib);
         }
@@ -290,7 +246,8 @@ void *do_dlopen(const char *name) {
     }
     const char* translated_name = name;
 
-    soinfo *si = find_library(name);
+    auto *si = static_cast<soinfo *>(find_library(name));
+
 
     const android_dlextinfo* extinfo;
     std::string realpath;

@@ -15,7 +15,43 @@ char* (*soinfo_get_soname)(soinfo*);
 std::unordered_map<uintptr_t, soinfo*> *g_soinfo_handles_map;
 soinfo* solist;
 
+std::vector<soinfo*> g_hepta_soinfo_list;
+std::vector<soinfo*> g_system_soinfo_list;
 
+void add_system_soinfo(soinfo* si){
+    g_system_soinfo_list.push_back(si);
+}
+
+void add_hepta_soinfo(soinfo* si){
+    g_hepta_soinfo_list.push_back(si);
+}
+
+
+bool remove_hepta_soinfo(soinfo* si){
+    auto it = std::find(g_hepta_soinfo_list.begin(), g_hepta_soinfo_list.end(), si);
+    if (it != g_hepta_soinfo_list.end()) {
+        g_hepta_soinfo_list.erase(it); // 删除第一个匹配的元素
+        return true;
+    }
+    return false;
+}
+
+
+soinfo*  find_hepta_loadlibrary(const char * libname){
+
+    int length = strlen(libname);
+    for (soinfo* si : g_hepta_soinfo_list) {
+        if(strncmp(libname,si->get_soname(), length)==0){
+            return si;
+        }
+    }
+    for (soinfo* si : g_system_soinfo_list) {
+        if(strncmp(libname,si->get_soname(), length)==0){
+            return si;
+        }
+    }
+    return nullptr;
+}
 
 __unused __attribute__((constructor(101)))
 void system_Linker_init(){
@@ -148,4 +184,28 @@ soinfo* find_containing_library(const void* p) {
         }
     }
     return nullptr;
+}
+
+soinfo* find_loaded_library(const char *soname) {
+
+    soinfo *hlsi = find_hepta_loadlibrary(soname);
+    if(hlsi == nullptr){
+        hlsi = find_system_library_byname(soname);
+        if(hlsi != nullptr){
+            soinfo *custom_si  = new soinfo();
+            custom_si->set_soname(soname);
+            custom_si->transform(hlsi);
+            add_system_soinfo(custom_si);
+            return custom_si;
+        }
+
+    }
+    return hlsi;
+}
+
+void* find_library(const char *soname) {
+
+    soinfo *hlsi = find_loaded_library(soname);
+
+    return hlsi;
 }
