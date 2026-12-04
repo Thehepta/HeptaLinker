@@ -29,11 +29,16 @@
 #include "linker_utils.h"
 
 #include "linker_debug.h"
+#include "ziparchive/zip_archive.h"
 //#include "linker_globals.h"
 
 
 #include <sys/stat.h>
 #include <unistd.h>
+#include <fcntl.h>
+
+const char* const kZipFileSeparator = "!/";
+
 
 void format_string(std::string* str, const std::vector<std::pair<std::string, std::string>>& params) {
     size_t pos = 0;
@@ -114,6 +119,100 @@ bool normalize_path(const char* path, std::string* normalized_path) {
     *normalized_path = buf;
     return true;
 }
+bool realpath_fd(int fd, std::string* realpath) {
+    // proc_self_fd needs to be large enough to hold "/proc/self/fd/" plus an
+    // integer, plus the NULL terminator.
+    char proc_self_fd[32];
+    // We want to statically allocate this large buffer so that we don't grow
+    // the stack by too much.
+    static char buf[PATH_MAX];
+
+    sprintf(proc_self_fd, "/proc/self/fd/%d", fd);
+    auto length = readlink(proc_self_fd, buf, sizeof(buf));
+    if (length == -1) {
+
+        return false;
+    }
+
+    realpath->assign(buf, length);
+    return true;
+}
+
+
+
+int open_library_in_zipfile(const char* const input_path,
+                                   off64_t* file_offset, std::string* realpath) {
+    std::string normalized_path;
+    if (!normalize_path(input_path, &normalized_path)) {
+        return -1;
+    }
+
+    const char* const path = normalized_path.c_str();
+    TRACE("Trying zip file open from path \"%s\" -> normalized \"%s\"", input_path, path);
+
+    // Treat an '!/' separator inside a path as the separator between the name
+    // of the zip file on disk and the subdirectory to search within it.
+    // For example, if path is "foo.zip!/bar/bas/x.so", then we search for
+    // "bar/bas/x.so" within "foo.zip".
+    const char* const separator = strstr(path, kZipFileSeparator);
+    if (separator == nullptr) {
+        return -1;
+    }
+
+    char buf[512];
+    if (strlcpy(buf, path, sizeof(buf)) >= sizeof(buf)) {
+        PRINT("Warning: ignoring very long library path: %s", path);
+        return -1;
+    }
+
+    buf[separator - path] = '\0';
+
+    const char* zip_path = buf;
+    const char* file_path = &buf[separator - path + 2];
+
+    ZipArchiveHandle handle;
+
+    int fd = TEMP_FAILURE_RETRY(open(zip_path, O_RDONLY | O_CLOEXEC));
+    if (fd == -1) {
+        return false;
+    }
+
+    if (OpenArchiveFd(fd, "", &handle) != 0) {
+        // invalid zip-file (?)
+        CloseArchive(handle);
+        return false;
+    }
+
+
+
+    ZipEntry entry;
+
+    if (FindEntry(handle, file_path, &entry) != 0) {
+        // Entry was not found.
+        close(fd);
+        return -1;
+    }
+
+    // Check if it is properly stored
+    if (entry.method != kCompressStored || (entry.offset % PAGE_SIZE) != 0) {
+        close(fd);
+        return -1;
+    }
+
+    *file_offset = entry.offset;
+
+    if (realpath_fd(fd, realpath)) {
+        *realpath += separator;
+    } else {
+        if (!is_first_stage_init()) {
+            PRINT("warning: unable to get realpath for the library \"%s\". Will use given path.",
+                  normalized_path.c_str());
+        }
+        *realpath = normalized_path;
+    }
+
+    return fd;
+}
 
 bool file_is_in_dir(const std::string& file, const std::string& dir) {
     const char* needle = dir.c_str();
@@ -134,7 +233,6 @@ bool file_is_under_dir(const std::string& file, const std::string& dir) {
            haystack[needle_len] == '/';
 }
 
-const char* const kZipFileSeparator = "!/";
 
 bool parse_zip_path(const char* input_path, std::string* zip_path, std::string* entry_path) {
     std::string normalized_path;

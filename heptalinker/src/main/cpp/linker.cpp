@@ -20,19 +20,11 @@
 #include "linker_bridge.h"
 
 
-std::vector<std::string> NativeLibraryDir;
+
 
 void set_native_library(std::vector<std::string> strdir){
     NativeLibraryDir = std::move(strdir);
 }
-
-
-
-
-
-
-
-
 const char* fix_dt_needed(const char* dt_needed, const char* sopath __unused) {
 #if !defined(__LP64__)
     int app_target_api_level = android_get_application_target_sdk_version();
@@ -86,99 +78,8 @@ void LoadTask::hack() {
 }
 
 
-static bool realpath_fd(int fd, std::string* realpath) {
-    // proc_self_fd needs to be large enough to hold "/proc/self/fd/" plus an
-    // integer, plus the NULL terminator.
-    char proc_self_fd[32];
-    // We want to statically allocate this large buffer so that we don't grow
-    // the stack by too much.
-    static char buf[PATH_MAX];
-
-    sprintf(proc_self_fd, "/proc/self/fd/%d", fd);
-    auto length = readlink(proc_self_fd, buf, sizeof(buf));
-    if (length == -1) {
-
-        return false;
-    }
-
-    realpath->assign(buf, length);
-    return true;
-}
 
 
-static int open_library_in_zipfile(const char* const input_path,
-                                   off64_t* file_offset, std::string* realpath) {
-    std::string normalized_path;
-    if (!normalize_path(input_path, &normalized_path)) {
-        return -1;
-    }
-
-    const char* const path = normalized_path.c_str();
-    TRACE("Trying zip file open from path \"%s\" -> normalized \"%s\"", input_path, path);
-
-    // Treat an '!/' separator inside a path as the separator between the name
-    // of the zip file on disk and the subdirectory to search within it.
-    // For example, if path is "foo.zip!/bar/bas/x.so", then we search for
-    // "bar/bas/x.so" within "foo.zip".
-    const char* const separator = strstr(path, kZipFileSeparator);
-    if (separator == nullptr) {
-        return -1;
-    }
-
-    char buf[512];
-    if (strlcpy(buf, path, sizeof(buf)) >= sizeof(buf)) {
-        PRINT("Warning: ignoring very long library path: %s", path);
-        return -1;
-    }
-
-    buf[separator - path] = '\0';
-
-    const char* zip_path = buf;
-    const char* file_path = &buf[separator - path + 2];
-
-    ZipArchiveHandle handle;
-
-    int fd = TEMP_FAILURE_RETRY(open(zip_path, O_RDONLY | O_CLOEXEC));
-    if (fd == -1) {
-        return false;
-    }
-
-    if (OpenArchiveFd(fd, "", &handle) != 0) {
-        // invalid zip-file (?)
-        CloseArchive(handle);
-        return false;
-    }
-
-
-
-    ZipEntry entry;
-
-    if (FindEntry(handle, file_path, &entry) != 0) {
-        // Entry was not found.
-        close(fd);
-        return -1;
-    }
-
-    // Check if it is properly stored
-    if (entry.method != kCompressStored || (entry.offset % PAGE_SIZE) != 0) {
-        close(fd);
-        return -1;
-    }
-
-    *file_offset = entry.offset;
-
-    if (realpath_fd(fd, realpath)) {
-        *realpath += separator;
-    } else {
-        if (!is_first_stage_init()) {
-            PRINT("warning: unable to get realpath for the library \"%s\". Will use given path.",
-                  normalized_path.c_str());
-        }
-        *realpath = normalized_path;
-    }
-
-    return fd;
-}
 
 void *custom_dlopen(int fd){
     ElfReader readers_map;
@@ -234,38 +135,17 @@ static bool file_exists(const char* path) {
 void *do_dlopen(const char *name) {
 
     std::string name_to_apex;
+    const char *new_name = name;
     if (translateSystemPathToApexPath(name, &name_to_apex)) {
-        const char* new_name = name_to_apex.c_str();
+        new_name = name_to_apex.c_str();
         if (!file_exists(new_name)) {
             DEBUG("dlopen %s does not exist, not translating",
                    new_name);
         } else {
             DEBUG("dlopen translation accepted: using %s", new_name);
-            name = new_name;
         }
     }
-    const char* translated_name = name;
-
-    auto *si = static_cast<soinfo *>(find_library(name));
-
-
-    const android_dlextinfo* extinfo;
-    std::string realpath;
-    off64_t file_offset = 0;
-    int fd = -1;
-    if (strstr(name, kZipFileSeparator) != nullptr) {
-        fd = open_library_in_zipfile(name, &file_offset, &realpath);
-    }
-    if (fd == -1) {
-        fd = open(name, O_RDWR);
-        if (!realpath_fd(fd, &realpath)) {
-            if (!is_first_stage_init()) {
-                PRINT("warning: unable to get realpath for the library \"%s\". Will use given path.", name);
-            }
-            realpath = name;
-        }
-    }
-    return custom_dlopen(fd);
+    return find_library(new_name);
 }
 
 void *custom_dlopen(const char *name){

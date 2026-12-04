@@ -5,18 +5,25 @@
 #include <sys/cdefs.h>
 #include "linker_bridge.h"
 #include <cstdint>
+#include <fcntl.h>
 #include "elf_symbol_resolver.h"
 #include "vector"
 #include "linker_soinfo.h"
+#include "linker_utils.h"
+#include "linker_debug.h"
+#include "linker.h"
 
 soinfo* (*solist_get_head)();
 soinfo* (*solist_get_somain)();
 char* (*soinfo_get_soname)(soinfo*);
+
 std::unordered_map<uintptr_t, soinfo*> *g_soinfo_handles_map;
 soinfo* solist;
 
 std::vector<soinfo*> g_hepta_soinfo_list;
 std::vector<soinfo*> g_system_soinfo_list;
+
+std::vector<std::string> NativeLibraryDir;
 
 void add_system_soinfo(soinfo* si){
     g_system_soinfo_list.push_back(si);
@@ -186,13 +193,17 @@ soinfo* find_containing_library(const void* p) {
     return nullptr;
 }
 
-soinfo* find_loaded_library(const char *soname) {
+soinfo* find_loaded_library_by_soname(const char *soname) {
+
+    if (strchr(soname, '/') != nullptr) {
+        return nullptr;
+    }
 
     soinfo *hlsi = find_hepta_loadlibrary(soname);
     if(hlsi == nullptr){
         hlsi = find_system_library_byname(soname);
         if(hlsi != nullptr){
-            soinfo *custom_si  = new soinfo();
+            auto *custom_si  = new soinfo();
             custom_si->set_soname(soname);
             custom_si->transform(hlsi);
             add_system_soinfo(custom_si);
@@ -203,9 +214,115 @@ soinfo* find_loaded_library(const char *soname) {
     return hlsi;
 }
 
+
+
+
+// 传入的是一个os的绝对路径
+int open_library_at_path(const char *path, off64_t *off64, std::string *realpath) {
+
+    int fd = -1;
+    if (strstr(path, kZipFileSeparator) != nullptr) {
+        fd = open_library_in_zipfile(path, off64, realpath);
+    }
+    if (fd == -1) {
+        fd = open(path, O_RDWR);
+        if (!realpath_fd(fd, realpath)) {
+            if (!is_first_stage_init()) {
+                PRINT("warning: unable to get realpath for the library \"%s\". Will use given path.", path);
+            }
+            *realpath = path;
+        }
+    }
+    return fd;
+}
+
+bool format_path(char* buf, size_t buf_size, const char* path, const char* name) {
+    int n = snprintf(buf, buf_size, "%s/%s", path, name);
+    if (n < 0 || n >= static_cast<int>(buf_size)) {
+        PRINT("Warning: ignoring very long library path: %s/%s", path, name);
+        return false;
+    }
+
+    return true;
+}
+
+// 传入的是一个os的名字，需要从系统库和预制路径中寻找so
+int open_library_on_paths(const char *name, off64_t *off64, std::vector<std::string>& paths,
+                          std::string *realpath) {
+    for (const auto& path : paths) {
+        char buf[512];
+        if (!format_path(buf, sizeof(buf), path.c_str(), name)) {
+            continue;
+        }
+
+        int fd = open_library_at_path( buf, off64, realpath);
+        if (fd != -1) {
+            return fd;
+        }
+    }
+    return -1;
+}
+
+int open_library(const char *name, off64_t* file_offset, std::string *realpath){
+    if (strchr(name, '/') != nullptr) {
+        return open_library_at_path( name, file_offset, realpath);
+    }
+    return open_library_on_paths( name, file_offset, NativeLibraryDir, realpath);
+}
+
+
+
+
+bool load_library(const char *name,soinfo* si) {
+    std::string realpath;
+    off64_t file_offset;
+
+    int fd = open_library(name, &file_offset, &realpath);
+    if (fd == -1) {
+        return false;
+    }
+    struct stat st;
+    if(fstat(fd,&st) == -1){
+        perror("custom_dlopen: open failed ");
+        close(fd);
+        return false;
+    }
+    ElfReader readers_map;
+    LoadTask task (name, nullptr, nullptr, readers_map);
+    task.set_fd(fd, false);
+    task.set_file_offset(file_offset);
+    task.set_file_size(st.st_size);
+    task.set_soinfo(si);
+    if (!task.read()) {
+        return false;
+    }
+    const ElfReader& elf_reader = task.get_elf_reader();
+    for (const ElfW(Dyn)* d = elf_reader.dynamic(); d->d_tag != DT_NULL; ++d) {
+        if (d->d_tag == DT_RUNPATH) {
+            si->set_dt_runpath(elf_reader.get_string(d->d_un.d_val));
+        }
+        if (d->d_tag == DT_SONAME) {
+            si->set_soname(elf_reader.get_string(d->d_un.d_val));
+        }
+    }
+
+    task.soload();
+    task.hack();
+    return true;
+}
+
 void* find_library(const char *soname) {
 
-    soinfo *hlsi = find_loaded_library(soname);
-
+    void *hlsi = find_loaded_library_by_soname(soname);
+    if(hlsi == nullptr){
+        auto* si = new soinfo();
+        if(load_library(soname,si)){
+            hlsi = si;
+            add_hepta_soinfo(si);
+        } else{
+            delete si;
+        }
+    }
     return hlsi;
 }
+

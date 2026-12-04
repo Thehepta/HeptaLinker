@@ -16,6 +16,10 @@ bool file_is_under_dir(const std::string& file, const std::string& dir);
 bool normalize_path(const char* path, std::string* normalized_path);
 bool parse_zip_path(const char* input_path, std::string* zip_path, std::string* entry_path);
 
+bool realpath_fd(int fd, std::string* realpath);
+int open_library_in_zipfile(const char* const input_path,
+                            off64_t* file_offset, std::string* realpath) ;
+
 // For every path element this function checks of it exists, and is a directory,
 // and normalizes it:
 // 1. For regular path it converts it to realpath()
